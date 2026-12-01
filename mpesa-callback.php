@@ -56,7 +56,7 @@ try {
         exit;
     }
 
-    if ($request['status'] === 'success' || $request['status'] === 'failed') {
+    if (in_array($request['status'], ['success','failed','review'], true)) {
         $db->commit();
         echo json_encode(['ResultCode'=>0,'ResultDesc'=>'Duplicate callback acknowledged']);
         exit;
@@ -69,23 +69,34 @@ try {
         $invoiceStmt->execute();
         $invoice = $invoiceStmt->get_result()->fetch_assoc();
 
-        $valid = $invoice
+        $requestMatches = $invoice
             && $invoice['status'] !== 'void'
             && $receipt !== ''
             && abs($amount - (float)$request['amount']) < 0.005
-            && abs($amount - (float)$invoice['balance_due']) < 0.005
             && ($phone === '' || $phone === $request['phone_number']);
+        $balanceMatches = $invoice && abs($amount - (float)$invoice['balance_due']) < 0.005;
+        $duplicateReceipt = false;
+        if ($receipt !== '') {
+            $duplicate = $db->prepare('SELECT id FROM platform_invoice_payments WHERE reference=? LIMIT 1');
+            $duplicate->bind_param('s', $receipt);
+            $duplicate->execute();
+            $duplicateReceipt = (bool)$duplicate->get_result()->fetch_assoc();
+        }
 
-        if (!$valid) {
-            $failedStatus = 'failed';
-            $description = 'Callback did not match the pending invoice amount, balance, phone or receipt.';
+        if (!$requestMatches || !$balanceMatches || $duplicateReceipt) {
+            $review = 'review';
             $payloadJson = json_encode($payload, JSON_UNESCAPED_SLASHES);
-            $u = $db->prepare('UPDATE platform_mpesa_stk_requests SET status=?,result_code=?,result_description=?,callback_payload=? WHERE id=?');
+            $reviewReason = !$requestMatches
+                ? 'Safaricom reported success, but the receipt, phone or requested amount did not match. Manual reconciliation is required.'
+                : ($duplicateReceipt
+                    ? 'Safaricom reported a receipt number already recorded against another payment. Manual reconciliation is required.'
+                    : 'Safaricom reported success, but the invoice balance changed before callback processing. Manual reconciliation is required.');
+            $u = $db->prepare('UPDATE platform_mpesa_stk_requests SET status=?,result_code=?,result_description=?,mpesa_receipt_number=?,transaction_date=?,callback_payload=? WHERE id=?');
             $requestId = (int)$request['id'];
-            $u->bind_param('ssssi', $failedStatus, $resultCode, $description, $payloadJson, $requestId);
+            $u->bind_param('ssssssi', $review, $resultCode, $reviewReason, $receipt, $transactionDateSql, $payloadJson, $requestId);
             $u->execute();
             $db->commit();
-            echo json_encode(['ResultCode'=>0,'ResultDesc'=>'Callback recorded for review']);
+            echo json_encode(['ResultCode'=>0,'ResultDesc'=>'Successful callback recorded for manual reconciliation']);
             exit;
         }
 
