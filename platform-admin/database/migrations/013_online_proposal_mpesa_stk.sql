@@ -14,7 +14,7 @@ CREATE TABLE platform_mpesa_stk_requests (
   phone_number VARCHAR(16) NOT NULL,
   amount DECIMAL(14,2) NOT NULL,
   account_reference VARCHAR(40) NOT NULL,
-  status ENUM('pending','success','failed') NOT NULL DEFAULT 'pending',
+  status ENUM('pending','success','failed','review') NOT NULL DEFAULT 'pending',
   merchant_request_id VARCHAR(100) NULL,
   checkout_request_id VARCHAR(100) NULL,
   response_code VARCHAR(20) NULL,
