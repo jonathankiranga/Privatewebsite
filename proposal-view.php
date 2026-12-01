@@ -86,26 +86,40 @@ function initiate_proposal_stk(mysqli $db,array $p,int $invoiceId,string $phone)
     $transactionType=(string)(getenv('SMARTNOW_DARAJA_TRANSACTION_TYPE')?:'CustomerBuyGoodsOnline');
     if(!$shortcode||!$passkey||strlen($secret)<32)throw new RuntimeException('Daraja shortcode, passkey and callback secret must be configured in the private server configuration.');
     if(!in_array($transactionType,['CustomerBuyGoodsOnline','CustomerPayBillOnline'],true))throw new RuntimeException('Invalid Daraja transaction type.');
+    if(!function_exists('curl_init'))throw new RuntimeException('The PHP cURL extension is required for M-Pesa STK Push.');
+    $settings=$db->query('SELECT mpesa_till_number FROM platform_invoice_settings WHERE id=1')->fetch_assoc();
+    if(!$settings||trim((string)$settings['mpesa_till_number'])===''||(string)$settings['mpesa_till_number']!==$shortcode)throw new RuntimeException('The Daraja shortcode must match the M-Pesa Till number configured under Billing → Invoice settings.');
     $amount=(float)$p['total_amount'];
     if(strtoupper((string)$p['currency'])!=='KES'||abs($amount-round($amount))>0.001)throw new RuntimeException('M-Pesa STK Push requires a KES quotation with a whole-shilling total.');
     $phone=normalize_ke_phone($phone);$amount=(int)round($amount);
     $pending=$db->prepare("SELECT id FROM platform_mpesa_stk_requests WHERE invoice_id=? AND status='pending' LIMIT 1");
     $pending->bind_param('i',$invoiceId);$pending->execute();
     if($pending->get_result()->fetch_assoc())throw new RuntimeException('An M-Pesa payment request is already pending for this quotation. Wait for Safaricom confirmation before trying again.');
-    $token=daraja_access_token();$timestamp=date('YmdHis');$password=base64_encode($shortcode.$passkey.$timestamp);
-    $callback='https://smarternowhosting.co.ke/mpesa-callback.php?key='.rawurlencode($secret);
-    $reference=substr((string)$p['proposal_number'],0,40);
-    $body=['BusinessShortCode'=>$shortcode,'Password'=>$password,'Timestamp'=>$timestamp,'TransactionType'=>$transactionType,'Amount'=>$amount,'PartyA'=>$phone,'PartyB'=>$shortcode,'PhoneNumber'=>$phone,'CallBackURL'=>$callback,'AccountReference'=>$reference,'TransactionDesc'=>'Payment for '.$reference];
-    $ch=curl_init($base.'/mpesa/stkpush/v1/processrequest');
-    curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>json_encode($body),CURLOPT_HTTPHEADER=>['Authorization: Bearer '.$token,'Content-Type: application/json'],CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>10,CURLOPT_TIMEOUT=>30]);
-    $response=curl_exec($ch);$http=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE);$curlError=curl_error($ch);curl_close($ch);
-    if($response===false||$http<200||$http>=300)throw new RuntimeException('Safaricom STK request failed (HTTP '.$http.'): '.$curlError);
-    $json=json_decode((string)$response,true);
-    if(!is_array($json)||!isset($json['ResponseCode'])||(string)$json['ResponseCode']!=='0'||empty($json['CheckoutRequestID']))throw new RuntimeException('Safaricom did not accept the STK request: '.substr((string)($json['ResponseDescription']??$response),0,300));
-    $status='pending';$checkout=(string)$json['CheckoutRequestID'];$merchant=(string)($json['MerchantRequestID']??'');$responseCode=(string)$json['ResponseCode'];$description=substr((string)($json['CustomerMessage']??$json['ResponseDescription']??''),0,500);$accountRef=$reference;
-    $ins=$db->prepare('INSERT INTO platform_mpesa_stk_requests(proposal_id,invoice_id,phone_number,amount,account_reference,status,merchant_request_id,checkout_request_id,response_code,response_description) VALUES(?,?,?,?,?,?,?,?,?,?)');
-    $proposalId=(int)$p['id'];$ins->bind_param('iisdssssss',$proposalId,$invoiceId,$phone,$amount,$accountRef,$status,$merchant,$checkout,$responseCode,$description);$ins->execute();
-    return $description?:'STK Push sent. Check your phone and enter your M-Pesa PIN to complete payment.';
+    $reference=substr((string)$p['proposal_number'],0,40);$status='pending';$description='Submitting STK request to Safaricom.';
+    $proposalId=(int)$p['id'];
+    $ins=$db->prepare('INSERT INTO platform_mpesa_stk_requests(proposal_id,invoice_id,phone_number,amount,account_reference,status,response_description) VALUES(?,?,?,?,?,?,?)');
+    $ins->bind_param('iisdsss',$proposalId,$invoiceId,$phone,$amount,$reference,$status,$description);$ins->execute();
+    $requestId=(int)$db->insert_id;
+    try {
+        $token=daraja_access_token();$timestamp=date('YmdHis');$password=base64_encode($shortcode.$passkey.$timestamp);
+        $callback='https://smarternowhosting.co.ke/mpesa-callback.php?key='.rawurlencode($secret);
+        $body=['BusinessShortCode'=>$shortcode,'Password'=>$password,'Timestamp'=>$timestamp,'TransactionType'=>$transactionType,'Amount'=>$amount,'PartyA'=>$phone,'PartyB'=>$shortcode,'PhoneNumber'=>$phone,'CallBackURL'=>$callback,'AccountReference'=>$reference,'TransactionDesc'=>'Payment for '.$reference];
+        $ch=curl_init($base.'/mpesa/stkpush/v1/processrequest');
+        curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>json_encode($body),CURLOPT_HTTPHEADER=>['Authorization: Bearer '.$token,'Content-Type: application/json'],CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>10,CURLOPT_TIMEOUT=>30]);
+        $response=curl_exec($ch);$http=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE);$curlError=curl_error($ch);curl_close($ch);
+        if($response===false||$http<200||$http>=300)throw new RuntimeException('Safaricom STK request failed (HTTP '.$http.'): '.$curlError);
+        $json=json_decode((string)$response,true);
+        if(!is_array($json)||!isset($json['ResponseCode'])||(string)$json['ResponseCode']!=='0'||empty($json['CheckoutRequestID']))throw new RuntimeException('Safaricom did not accept the STK request: '.substr((string)($json['ResponseDescription']??$response),0,300));
+        $checkout=(string)$json['CheckoutRequestID'];$merchant=(string)($json['MerchantRequestID']??'');$responseCode=(string)$json['ResponseCode'];$description=substr((string)($json['CustomerMessage']??$json['ResponseDescription']??''),0,500);
+        $u=$db->prepare('UPDATE platform_mpesa_stk_requests SET merchant_request_id=?,checkout_request_id=?,response_code=?,response_description=? WHERE id=?');
+        $u->bind_param('ssssi',$merchant,$checkout,$responseCode,$description,$requestId);$u->execute();
+        return $description?:'STK Push sent. Check your phone and enter your M-Pesa PIN to complete payment.';
+    } catch(Throwable $e) {
+        $failed='failed';$failure=substr($e->getMessage(),0,500);
+        $u=$db->prepare('UPDATE platform_mpesa_stk_requests SET status=?,response_description=? WHERE id=?');
+        $u->bind_param('ssi',$failed,$failure,$requestId);$u->execute();
+        throw $e;
+    }
 }
 
 if($_SERVER['REQUEST_METHOD']==='POST'){
