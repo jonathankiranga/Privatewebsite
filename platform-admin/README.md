@@ -83,7 +83,7 @@ This is a separate PHP/MySQLi administration application for the SmarterNow Data
 - Ticket conversation history with administrator replies and internal notes.
 
 ## Not yet implemented
-Paid subscription lifecycle, automated M-Pesa STK push/validation and callback reconciliation, refunds, customer application access provisioning, public feature voting and referral tracking are not implemented. Product image management currently accepts an externally hosted HTTPS image URL rather than uploading image files. Invoicing and manual payment recording are separate functions; an administrator must verify an M-Pesa payment independently before recording its receipt reference. Visitor analytics and the public submission form require migration 006 and the tracking script; analytics is consent-dependent. Customer email delivery uses authenticated SMTP through PHPMailer; test verification and password-reset delivery before opening registration publicly. Customer contact profiles are stored in `platform_customers`; login credentials and verification state are stored separately in `platform_customer_accounts`. No integration with the existing School, ERP, LIMS or POS databases is made here.
+Paid subscription lifecycle, refunds, customer application access provisioning, public feature voting and referral tracking are not implemented. Product image management currently accepts an externally hosted HTTPS image URL rather than uploading image files. Invoicing and manual payment recording are separate functions; an administrator must verify an M-Pesa payment independently before recording its receipt reference. Visitor analytics and the public submission form require migration 006 and the tracking script; analytics is consent-dependent. Customer email delivery uses authenticated SMTP through PHPMailer; test verification and password-reset delivery before opening registration publicly. Customer contact profiles are stored in `platform_customers`; login credentials and verification state are stored separately in `platform_customer_accounts`. No integration with the existing School, ERP, LIMS or POS databases is made here.
 
 ## Website content, leads and proposals
 - Apply migration 010 after migrations 002–009.
@@ -127,3 +127,30 @@ All platform email is sent through PHPMailer using authenticated SMTP; PHP `mail
 
 ## Customer account mail configuration
 Customer verification and password-reset messages use the same PHPMailer SMTP configuration. The sender address must be authorised for the authenticated mailbox and pass SPF/DKIM/DMARC alignment for reliable delivery. `SMARTNOW_CUSTOMER_PORTAL_URL` must be the HTTPS base URL of the deployed customer portal. Do not enable public registration until a real mailbox has successfully received and completed verification and password-reset tests.
+
+
+## Online quotations and M-Pesa STK Push
+
+Apply `database/migrations/013_online_proposal_mpesa_stk.sql` once, after migrations 009, 010 and 012. Back up the database first. This migration adds a proposal-to-invoice link, invoice discount storage and the Daraja STK request/callback ledger.
+
+The existing `proposal-view.php` public token page is the customer quotation page. The customer receives only that URL by email; no quotation PDF is attached. On acceptance, the system creates the linked customer record if needed and generates the invoice from the proposal's existing line items and commercial totals. The invoice remains unavailable to the customer until the invoice balance is zero and a successful callback has been reconciled. The customer can then print/save the invoice and payment receipt as PDF from the same quotation page.
+
+Configure these additional keys in `/home/smartern/private-config/platform-admin.php` (never commit credentials to Git):
+
+```php
+'SMARTNOW_DARAJA_ENV' => 'sandbox', // change to production only after Safaricom production approval
+'SMARTNOW_DARAJA_CONSUMER_KEY' => 'YOUR_DARAJA_CONSUMER_KEY',
+'SMARTNOW_DARAJA_CONSUMER_SECRET' => 'YOUR_DARAJA_CONSUMER_SECRET',
+'SMARTNOW_DARAJA_SHORTCODE' => 'YOUR_REGISTERED_SHORTCODE',
+'SMARTNOW_DARAJA_PASSKEY' => 'YOUR_STK_PASSKEY',
+'SMARTNOW_DARAJA_TRANSACTION_TYPE' => 'CustomerBuyGoodsOnline',
+'SMARTNOW_DARAJA_CALLBACK_SECRET' => 'REPLACE_WITH_A_RANDOM_SECRET_OF_AT_LEAST_32_CHARACTERS',
+```
+
+Use `CustomerBuyGoodsOnline` for a registered Buy Goods Till shortcode where Safaricom has enabled STK Push; use `CustomerPayBillOnline` only for a PayBill shortcode. The configured shortcode, passkey, consumer key/secret and environment must be the credentials issued for the same Daraja app and shortcode. The callback URL is `https://smarternowhosting.co.ke/mpesa-callback.php?key=YOUR_CALLBACK_SECRET`; Safaricom must be able to reach it over HTTPS. The callback secret must match `SMARTNOW_DARAJA_CALLBACK_SECRET`. Do not use a test placeholder in production.
+
+The payment page currently accepts KES quotations with a whole-shilling total and requests the full outstanding balance in one STK push. It does not create partial payments. The system records the checkout/merchant request IDs, callback result and Safaricom receipt. An STK request response is only an initiation acknowledgement; it does not mark an invoice paid. A successful callback must match the pending request, invoice balance, amount and phone before the payment ledger, invoice balance and receipt are updated. Duplicate callbacks are idempotently acknowledged.
+
+After deployment, test in Daraja sandbox before switching to production: successful payment; user cancellation/failed PIN; invalid phone; callback delay; duplicate callback; callback amount mismatch; and a repeated payment attempt while an earlier request is pending. Confirm that failed, pending or mismatched callbacks never expose invoice/receipt downloads. The admin proposal page links to Payment tracking for the recorded STK attempts and callback outcomes.
+
+This implementation does not send a PDF quotation attachment, does not create subscription packages, and does not grant access to any product application.
