@@ -35,11 +35,11 @@ function proposal_create_invoice(mysqli $db,array $p): int {
     $settings=$db->query('SELECT invoice_prefix FROM platform_invoice_settings WHERE id=1')->fetch_assoc();
     $prefix=preg_replace('/[^A-Z0-9-]/','',strtoupper((string)($settings['invoice_prefix']??'INV')));
     $invoiceDate=date('Y-m-d');$dueDate=date('Y-m-d',strtotime('+7 days'));$currency=strtoupper((string)$p['currency']);
-    $subtotal=(float)$p['subtotal'];$vatRate=(float)$p['vat_rate'];$vatAmount=(float)$p['vat_amount'];$total=(float)$p['total_amount'];$balance=$total;
+    $subtotal=(float)$p['subtotal'];$discount=(float)$p['discount_amount'];$vatRate=(float)$p['vat_rate'];$vatAmount=(float)$p['vat_amount'];$total=(float)$p['total_amount'];$balance=$total;
     $status='issued';$notes='Generated from accepted proposal '.$p['proposal_number'].'. '.$p['terms'];
     $temporary='PENDING-'.bin2hex(random_bytes(8));
-    $ins=$db->prepare("INSERT INTO platform_invoices(invoice_number,customer_id,proposal_id,invoice_date,due_date,currency,subtotal,vat_rate,vat_amount,total_amount,amount_paid,balance_due,status,notes,company_details_json,customer_details_json,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,NULL)");
-    $ins->bind_param('siisssdddddssss', $temporary,$customerId,$pid,$invoiceDate,$dueDate,$currency,$subtotal,$vatRate,$vatAmount,$total,$balance,$status,$notes,$companyJson,$customerJson);
+    $ins=$db->prepare("INSERT INTO platform_invoices(invoice_number,customer_id,proposal_id,invoice_date,due_date,currency,subtotal,discount_amount,vat_rate,vat_amount,total_amount,amount_paid,balance_due,status,notes,company_details_json,customer_details_json,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,NULL)");
+    $ins->bind_param('siisssddddddssss', $temporary,$customerId,$pid,$invoiceDate,$dueDate,$currency,$subtotal,$discount,$vatRate,$vatAmount,$total,$balance,$status,$notes,$companyJson,$customerJson);
     $ins->execute();
     $invoiceId=(int)$db->insert_id;
     $number=$prefix.'-'.date('Y',strtotime($invoiceDate)).'-'.str_pad((string)$invoiceId,6,'0',STR_PAD_LEFT);
