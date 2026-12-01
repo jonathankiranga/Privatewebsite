@@ -39,8 +39,7 @@ function proposal_create_invoice(mysqli $db,array $p): int {
     $status='issued';$notes='Generated from accepted proposal '.$p['proposal_number'].'. '.$p['terms'];
     $temporary='PENDING-'.bin2hex(random_bytes(8));
     $ins=$db->prepare("INSERT INTO platform_invoices(invoice_number,customer_id,proposal_id,invoice_date,due_date,currency,subtotal,vat_rate,vat_amount,total_amount,amount_paid,balance_due,status,notes,company_details_json,customer_details_json,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,NULL)");
-    $ins->bind_param('siisssdddd dssss', $temporary,$customerId,$pid,$invoiceDate,$dueDate,$currency,$subtotal,$vatRate,$vatAmount,$total,$balance,$status,$notes,$companyJson,$customerJson);
-    // bind_param type string is built explicitly below to keep PHP 7.4 compatibility.
+    $ins->bind_param('siisssdddddssss', $temporary,$customerId,$pid,$invoiceDate,$dueDate,$currency,$subtotal,$vatRate,$vatAmount,$total,$balance,$status,$notes,$companyJson,$customerJson);
     $ins->execute();
     $invoiceId=(int)$db->insert_id;
     $number=$prefix.'-'.date('Y',strtotime($invoiceDate)).'-'.str_pad((string)$invoiceId,6,'0',STR_PAD_LEFT);
