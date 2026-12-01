@@ -1,6 +1,7 @@
 -- Run once after migrations 009, 010 and 012.
 -- Connects accepted proposals to their invoice and records Daraja STK attempts/callbacks.
 ALTER TABLE platform_invoices
+  ADD COLUMN discount_amount DECIMAL(14,2) NOT NULL DEFAULT 0.00 AFTER subtotal,
   ADD COLUMN proposal_id BIGINT UNSIGNED NULL AFTER customer_id,
   ADD UNIQUE KEY uq_platform_invoice_proposal (proposal_id),
   ADD CONSTRAINT fk_platform_invoice_proposal
