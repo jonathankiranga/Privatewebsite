@@ -115,6 +115,9 @@ try {
         $requestId = (int)$request['id'];
         $u->bind_param('ssssssi', $success, $resultCode, $resultDescription, $receipt, $transactionDateSql, $payloadJson, $requestId);
         $u->execute();
+        $leadLookup=$db->prepare('SELECT lead_id,proposal_number FROM platform_proposals WHERE id=? LIMIT 1');
+        $proposalId=(int)$request['proposal_id'];$leadLookup->bind_param('i',$proposalId);$leadLookup->execute();$leadInfo=$leadLookup->get_result()->fetch_assoc();
+        if($leadInfo&&!empty($leadInfo['lead_id'])){$leadId=(int)$leadInfo['lead_id'];$activitySubject='M-Pesa payment confirmed';$activityDetails='Safaricom confirmed KES '.number_format($amount,2).' for invoice '.$invoiceId.' (proposal '.$leadInfo['proposal_number'].'). M-Pesa receipt: '.$receipt.'.';$activity=$db->prepare("INSERT INTO platform_lead_activities(lead_id,activity_type,subject,details) VALUES(?,'note',?,?)");$activity->bind_param('iss',$leadId,$activitySubject,$activityDetails);$activity->execute();}
         $db->commit();
         echo json_encode(['ResultCode'=>0,'ResultDesc'=>'Payment callback processed']);
         exit;
