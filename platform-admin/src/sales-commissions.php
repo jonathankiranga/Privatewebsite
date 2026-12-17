@@ -28,7 +28,7 @@ function accrue_school_commission(mysqli $db, int $paymentId): void
     $contractId=(int)$row['contract_id'];
     $type=(string)$row['commission_type'];
     if ($type==='one_time' || ($type==='event_percent' && $row['event_frequency']==='one_time')) {
-        $prior=$db->prepare("SELECT id FROM platform_sales_commissions WHERE contract_id=? AND status<>'reversed' LIMIT 1");
+        $prior=$db->prepare("SELECT id FROM platform_sales_commissions WHERE contract_id=? LIMIT 1");
         $prior->bind_param('i',$contractId);
         $prior->execute();
         if ($prior->get_result()->fetch_assoc()) return;
