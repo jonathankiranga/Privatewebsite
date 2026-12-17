@@ -54,6 +54,12 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     redirect('invoice.php?id='.$invoiceId.'&receipt_email='.($sent?'sent':'failed'));
    }
   }
+ }elseif($action==='subscription_flag'){
+  $enabled=(int)($_POST['is_subscription_payment']??0)===1?1:0;
+  $check=db()->prepare('SELECT customer_id FROM platform_invoices WHERE id=? LIMIT 1');$check->bind_param('i',$invoiceId);$check->execute();$invoiceOwner=$check->get_result()->fetch_assoc();
+  if(!$invoiceOwner)$error='Invoice not found.';
+  elseif($enabled){$customerId=(int)$invoiceOwner['customer_id'];$ref=db()->prepare("SELECT id FROM platform_school_referrals WHERE customer_id=? AND partnership_status IN ('introduced','partner') LIMIT 1");$ref->bind_param('i',$customerId);$ref->execute();if(!$ref->get_result()->fetch_assoc())$error='Only an invoice for a school already attributed to a sales representative can be marked as a school subscription.';}
+  if(!$error){$u=db()->prepare('UPDATE platform_invoices SET is_subscription_payment=? WHERE id=?');$u->bind_param('ii',$enabled,$invoiceId);$u->execute();audit_event('invoice.subscription_flag_updated','invoice',$invoiceId,['is_subscription_payment'=>$enabled]);redirect('invoice.php?id='.$invoiceId.'&subscription_flag_saved=1');}
  }elseif($action==='void'){
   $reason=trim((string)($_POST['void_reason']??''));$st=db()->prepare('SELECT status,amount_paid FROM platform_invoices WHERE id=?');$st->bind_param('i',$invoiceId);$st->execute();$cur=$st->get_result()->fetch_assoc();
   if(!$cur||$cur['status']==='void'||(float)$cur['amount_paid']>0||strlen($reason)<5||strlen($reason)>500)$error='Only unpaid invoices can be voided. Enter a reason of at least 5 characters.';
@@ -74,6 +80,10 @@ page_header('Invoice '.$invoice['invoice_number']);
 </style>
 <?php if($error):?><div class="notice error"><?=e($error)?></div><?php endif;?><?php if(isset($_GET['payment_saved'])):?><div class="notice">Payment recorded and invoice balance updated.</div><?php endif;?><?php if(isset($_GET['voided'])):?><div class="notice">Invoice marked as void.</div><?php endif;?><?php if(($_GET['receipt_email']??'')==='sent'):?><div class="notice">Receipt email was accepted by the configured mail server.</div><?php elseif(($_GET['receipt_email']??'')==='failed'):?><div class="notice error">The receipt email could not be sent. Check SMTP configuration and the server error log.</div><?php endif;?>
 <div class="invoice-actions"><a class="btn secondary" href="invoices.php">Back to invoices</a><button class="btn" type="button" onclick="window.print()">Print / Save PDF</button></div>
+<div class="panel no-print" style="max-width:900px;margin:12px auto"><h2>School subscription classification</h2>
+<p class="label">Only mark this invoice if it represents a CBC School App subscription payment. Commissions are calculated only from receipts recorded after this flag is enabled.</p>
+<?php if(isset($_GET['subscription_flag_saved'])):?><div class="notice">Invoice subscription classification saved.</div><?php endif;?>
+<form method="post" class="actions"><input type="hidden" name="csrf_token" value="<?=e(csrf_token())?>"><input type="hidden" name="invoice_id" value="<?=$invoiceId?>"><input type="hidden" name="action" value="subscription_flag"><select name="is_subscription_payment" style="max-width:260px"><option value="0" <?=empty($invoice['is_subscription_payment'])?'selected':''?>>Not a school subscription</option><option value="1" <?=!empty($invoice['is_subscription_payment'])?'selected':''?>>CBC School App subscription</option></select><button class="btn secondary" type="submit">Save classification</button></form></div>
 <article class="invoice-sheet">
 <div class="invoice-head"><div><div class="invoice-brand"><?=e(!empty($company['trading_name'])?$company['trading_name']:($company['legal_name']??'Company'))?></div><?php if(!empty($company['trading_name'])&&!empty($company['legal_name'])):?><div><?=e($company['legal_name'])?></div><?php endif;?><div><?=nl2br(e($company['address']??''))?></div><div><?=e(trim(($company['city']??'').' '.($company['country']??'')))?></div><div><?=e($company['phone']??'')?><?=!empty($company['email'])?' · '.e($company['email']):''?></div><?php if(!empty($company['website'])):?><div><?=e($company['website'])?></div><?php endif;?></div>
 <div class="invoice-meta"><h1>INVOICE</h1><strong><?=e($invoice['invoice_number'])?></strong><div class="label" style="margin-top:8px">Status: <?=e(ucfirst(str_replace('_',' ',$status)))?></div><div>Issued: <?=e($invoice['invoice_date'])?></div><div>Due: <?=e($invoice['due_date'])?></div></div></div>
