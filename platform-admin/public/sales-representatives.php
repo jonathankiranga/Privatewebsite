@@ -37,7 +37,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
    if($status==='ended'){$up=db()->prepare("UPDATE platform_sales_contracts SET contract_status='ended' WHERE referral_id=?");$up->bind_param('i',$referralId);$up->execute();}
    elseif($status==='partner'){$up=db()->prepare("UPDATE platform_sales_contracts SET contract_status=IF(signed_by_representative=1 AND signed_by_company=1 AND effective_date<=CURDATE(),'active','draft'),signed_on=IF(signed_by_representative=1 AND signed_by_company=1,COALESCE(signed_on,CURDATE()),signed_on) WHERE referral_id=?");$up->bind_param('i',$referralId);$up->execute();}
    else{$up=db()->prepare("UPDATE platform_sales_contracts SET contract_status='draft' WHERE referral_id=?");$up->bind_param('i',$referralId);$up->execute();}
-   audit_event('school_partnership.updated','school_referral',$referralId,['status'=>$status]);db()->commit();$notice='School partnership status updated. Commission eligibility follows the active partnership and signed contract.';
+   audit_event('school_partnership.updated','school_referral',$referralId,['status'=>$status]);db()->commit();$notice='School partnership status updated. Commission eligibility follows the active representative agreement and Admin attribution.';
   }elseif($action==='reverse'){
    $commissionId=(int)($_POST['commission_id']??0);$reason=trim((string)($_POST['reversal_reason']??''));
    if($commissionId<1||strlen($reason)<5||strlen($reason)>500)throw new RuntimeException('Enter a reversal reason of 5 to 500 characters.');
@@ -46,8 +46,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   }elseif($action==='signatures'){
    $contractId=(int)($_POST['contract_id']??0);$signedRep=isset($_POST['signed_rep'])?1:0;$signedCompany=isset($_POST['signed_company'])?1:0;
    if($contractId<1)throw new RuntimeException('Invalid contract.');
-   $st=db()->prepare("SELECT f.partnership_status,sc.effective_date FROM platform_sales_contracts sc JOIN platform_school_referrals f ON f.id=sc.referral_id WHERE sc.id=? LIMIT 1");$st->bind_param('i',$contractId);$st->execute();$contractRow=$st->get_result()->fetch_assoc();if(!$contractRow)throw new RuntimeException('Contract not found.');
-   $contractStatus=$contractRow['partnership_status']==='ended'?'ended':(($contractRow['partnership_status']==='partner'&&$signedRep&&$signedCompany&&$contractRow['effective_date']<=date('Y-m-d'))?'active':'draft');
+   $st=db()->prepare("SELECT effective_date FROM platform_sales_contracts WHERE id=? LIMIT 1");$st->bind_param('i',$contractId);$st->execute();$contractRow=$st->get_result()->fetch_assoc();if(!$contractRow)throw new RuntimeException('Contract not found.');
+   $contractStatus=($signedRep&&$signedCompany&&$contractRow['effective_date']<=date('Y-m-d'))?'active':'draft';
    $up=db()->prepare("UPDATE platform_sales_contracts SET signed_by_representative=?,signed_by_company=?,contract_status=?,signed_on=IF(?='active',COALESCE(signed_on,CURDATE()),signed_on) WHERE id=?");$up->bind_param('iissi',$signedRep,$signedCompany,$contractStatus,$contractStatus,$contractId);$up->execute();
    audit_event('sales_contract.signatures_updated','sales_contract',$contractId,['representative_signed'=>$signedRep,'company_signed'=>$signedCompany,'status'=>$contractStatus]);$notice='Contract signature records updated.';
   }elseif($action==='payout'){
