@@ -6,6 +6,7 @@ declare(strict_types=1);
  * The callback secret is a private server-side value, not a browser token.
  */
 require __DIR__ . '/platform-admin/src/public-bootstrap.php';
+require_once __DIR__ . '/platform-admin/src/sales-commissions.php';
 
 header('Content-Type: application/json; charset=utf-8');
 $expected = (string)getenv('SMARTNOW_DARAJA_CALLBACK_SECRET');
@@ -108,6 +109,7 @@ try {
         $payment->bind_param('isdsss', $invoiceId, $payDate, $amount, $method, $reference, $notes);
         $payment->execute();
         $paymentId = (int)$db->insert_id;
+        accrue_school_commission($db, $paymentId);
         $receiptNumber = 'RCT-' . date('Y', strtotime($payDate)) . '-' . str_pad((string)$paymentId, 8, '0', STR_PAD_LEFT);
         $ru = $db->prepare('UPDATE platform_invoice_payments SET receipt_number=? WHERE id=?');
         $ru->bind_param('si', $receiptNumber, $paymentId);
