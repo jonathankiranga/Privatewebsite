@@ -15,7 +15,7 @@ function accrue_school_commission(mysqli $db, int $paymentId): void
             INNER JOIN platform_invoices i ON i.id=p.invoice_id
             INNER JOIN platform_school_referrals r ON r.customer_id=i.customer_id
             INNER JOIN platform_sales_contracts c ON c.referral_id=r.id
-            WHERE p.id=? AND r.partnership_status='partner'
+            WHERE p.id=? AND i.is_subscription_payment=1 AND r.partnership_status='partner'
               AND c.contract_status='active'
               AND c.effective_date<=p.payment_date
             LIMIT 1";
