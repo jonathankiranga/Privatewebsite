@@ -1,6 +1,9 @@
 -- Run once after migration 013_online_proposal_mpesa_stk.sql.
 -- Sales representatives, school-specific contracts and payment-triggered commissions.
 
+ALTER TABLE platform_invoices
+ ADD COLUMN is_subscription_payment TINYINT(1) NOT NULL DEFAULT 0 AFTER proposal_id;
+
 CREATE TABLE platform_sales_representatives (
  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
  full_name VARCHAR(160) NOT NULL,
