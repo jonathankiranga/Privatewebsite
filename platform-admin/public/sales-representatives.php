@@ -11,6 +11,11 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
    if($name===''||strlen($name)>160||!filter_var($email,FILTER_VALIDATE_EMAIL)||strlen($email)>190||$phone===''||strlen($phone)>60)throw new RuntimeException('Enter the representative name, valid email and phone number.');
    $adminId=(int)current_admin()['id'];$st=db()->prepare("INSERT INTO platform_sales_representatives(full_name,email,phone,national_id,address,created_by) VALUES(?,?,?,?,?,?)");$st->bind_param('sssssi',$name,$email,$phone,$nationalId,$address,$adminId);$st->execute();
    audit_event('sales_rep.created','sales_representative',(int)db()->insert_id,['email_hash'=>hash('sha256',$email)]);$notice='Sales representative registered.';
+  }elseif($action==='attribute_school'){
+   $repId=(int)($_POST['representative_id']??0);$customerId=(int)($_POST['customer_id']??0);
+   if($repId<1||$customerId<1)throw new RuntimeException('Select a representative and school.');
+   $adminId=(int)current_admin()['id'];$st=db()->prepare("INSERT INTO platform_school_referrals(representative_id,customer_id,introduced_on,partnership_status,created_by) VALUES(?,?,CURDATE(),'partner',?)");$st->bind_param('iii',$repId,$customerId,$adminId);$st->execute();$referralId=(int)db()->insert_id;
+   audit_event('school.attributed','school_referral',$referralId,['representative_id'=>$repId,'customer_id'=>$customerId]);$notice='School attributed to the representative.';
   }elseif($action==='create_contract'){
    $repId=(int)($_POST['representative_id']??0);$type=(string)($_POST['commission_type']??'');$amount=trim((string)($_POST['commission_amount']??''));$percent=trim((string)($_POST['commission_percent']??''));$frequency=(string)($_POST['event_frequency']??'routine');$effective=trim((string)($_POST['effective_date']??date('Y-m-d')));$terms=trim((string)($_POST['terms']??''));
    if($repId<1||!preg_match('/^\\d{4}-\\d{2}-\\d{2}$/',$effective)||!in_array($type,['one_time','lifetime_percent','event_percent'],true))throw new RuntimeException('Complete the representative, effective date and commission type.');
