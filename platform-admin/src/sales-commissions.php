@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /**
  * Accrue a sales commission only for an actual recorded receipt from an
- * introduced school whose partnership and contract are both active.
+ * school attributed to a representative with an active representative agreement.
  * Call inside the same transaction that inserts the invoice payment.
  */
 function accrue_school_commission(mysqli $db, int $paymentId): void
@@ -14,8 +14,8 @@ function accrue_school_commission(mysqli $db, int $paymentId): void
             FROM platform_invoice_payments p
             INNER JOIN platform_invoices i ON i.id=p.invoice_id
             INNER JOIN platform_school_referrals r ON r.customer_id=i.customer_id
-            INNER JOIN platform_sales_contracts c ON c.referral_id=r.id
-            WHERE p.id=? AND i.is_subscription_payment=1 AND r.partnership_status='partner'
+            INNER JOIN platform_sales_contracts c ON c.representative_id=r.representative_id
+            WHERE p.id=? AND i.is_subscription_payment=1
               AND c.contract_status='active'
               AND c.effective_date<=p.payment_date
             LIMIT 1";
