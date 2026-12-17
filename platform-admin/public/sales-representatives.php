@@ -25,7 +25,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
    $tmp='TEMP-'.bin2hex(random_bytes(8));$contractStatus='draft';$signedRep=isset($_POST['signed_rep'])?1:0;$signedCompany=isset($_POST['signed_company'])?1:0;
    $st=db()->prepare("INSERT INTO platform_sales_contracts(referral_id,contract_number,commission_type,commission_amount,commission_percent,event_frequency,effective_date,contract_status,terms,signed_by_representative,signed_by_company,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)");
    $amountValue=$type==='one_time'?(float)$amount:null;$percentValue=$type==='one_time'?null:(float)$percent;
-   $st->bind_param('issddsssiiii',$referralId,$tmp,$type,$amountValue,$percentValue,$frequency,$effective,$contractStatus,$terms,$signedRep,$signedCompany,$adminId);$st->execute();$contractId=(int)db()->insert_id;
+   $st->bind_param('issddssssiii',$referralId,$tmp,$type,$amountValue,$percentValue,$frequency,$effective,$contractStatus,$terms,$signedRep,$signedCompany,$adminId);$st->execute();$contractId=(int)db()->insert_id;
    $number='SRC-'.date('Y').'-'.str_pad((string)$contractId,6,'0',STR_PAD_LEFT);$up=db()->prepare('UPDATE platform_sales_contracts SET contract_number=? WHERE id=?');$up->bind_param('si',$number,$contractId);$up->execute();
    if($partner==='partner'&&$signedRep&&$signedCompany){$up=db()->prepare("UPDATE platform_sales_contracts SET contract_status='active',signed_on=CURDATE() WHERE id=?");$up->bind_param('i',$contractId);$up->execute();}
    audit_event('sales_contract.created','sales_contract',$contractId,['contract_number'=>$number,'commission_type'=>$type]);db()->commit();$notice='School introduction and contract recorded. Review and print the contract below.';
@@ -42,7 +42,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
    $st=db()->prepare("UPDATE platform_sales_commissions SET status='paid',paid_on=?,payout_reference=? WHERE id=? AND status='accrued'");$st->bind_param('ssi',$paidOn,$reference,$commissionId);$st->execute();if($st->affected_rows!==1)throw new RuntimeException('This commission is no longer awaiting payout.');
    audit_event('sales_commission.paid','sales_commission',$commissionId,['payout_reference'=>$reference]);$notice='Commission marked as paid.';
   }
- }catch(Throwable $e){if(db()->errno===0){/* no-op */}if(db()->thread_id){try{db()->rollback();}catch(Throwable $ignored){}}$error=$e instanceof RuntimeException?$e->getMessage():'The requested change could not be saved.';if(!($e instanceof RuntimeException))error_log('Sales representatives module: '.$e->getMessage());}
+ }catch(Throwable $e){try{db()->rollback();}catch(Throwable $ignored){}$error=$e instanceof RuntimeException?$e->getMessage():'The requested change could not be saved.';if(!($e instanceof RuntimeException))error_log('Sales representatives module: '.$e->getMessage());}
 }
 $reps=db()->query("SELECT r.*,COUNT(DISTINCT f.id) school_count FROM platform_sales_representatives r LEFT JOIN platform_school_referrals f ON f.representative_id=r.id GROUP BY r.id ORDER BY r.created_at DESC");
 $repOptions=db()->query("SELECT id,full_name FROM platform_sales_representatives WHERE status='active' ORDER BY full_name");
